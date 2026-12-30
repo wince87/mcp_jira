@@ -1,4 +1,4 @@
-# Jira MCP Server v3.0.2
+# Jira MCP Server v4.0.0
 
 Model Context Protocol (MCP) server for Jira API integration with automatic Markdown-to-ADF conversion.
 
@@ -6,6 +6,8 @@ Model Context Protocol (MCP) server for Jira API integration with automatic Mark
 [![Node.js Version](https://img.shields.io/badge/node-%3E%3D20.0.0-brightgreen)](https://nodejs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.9-blue)](https://www.typescriptlang.org/)
 
+> **Upgrading from 3.x?** 4.0 no longer reads or saves attachments in the home directory by default — see [MIGRATION.md](MIGRATION.md#migrating-from-3x-to-40).
+>
 > **Upgrading from 2.x?** 3.0 changes several response shapes and defaults — [MIGRATION.md](MIGRATION.md) walks through every one with before/after examples. Full history in [CHANGELOG.md](CHANGELOG.md).
 
 ## Contents
@@ -133,7 +135,17 @@ Add `"dryRun": true` to validate the payload without creating anything. If a cre
 
 **Non-English instances:** `jira_get_priorities` and `jira_get_issue_types` return names in the account language (`Високий`, `Помилка`), but Jira only accepts the canonical English name or the id. Pass the **id**. Localized names are matched against the screen's allowed values and converted to ids automatically, so they work too — ids just skip the lookup.
 
-**Status changes:** transitions are often named differently from the status they lead to ("Start work (estimate)" -> "In Progress"). `jira_update_issue` and `jira_bulk_transition_issues` match `status` against the target status first, then the transition name. If a transition screen requires input, list it with `jira_list_transitions { includeFields: true }` and pass the values via `transitionFields`.
+**Status changes:** transitions are often named differently from the status they lead to ("Start work (estimate)" -> "In Progress"). `jira_update_issue` and `jira_bulk_transition_issues` match `status` against the target status first, then the transition name. If a transition screen requires input, list it with `jira_list_transitions { includeFields: true }` and pass the values via `transitionFields`. A transition blocked by a workflow condition is missing from that list; add `includeUnavailable: true` to see it with `isAvailable: false`.
+
+If the workflow answers "Please Log Work", send the time with the transition itself — a separate `jira_add_worklog` call does not count:
+
+```json
+{ "issueKey": "PROJ-1", "status": "Done", "worklog": { "timeSpent": "30m" } }
+```
+
+`jira_update_issue` looks the transition up before saving anything, so an unavailable transition changes nothing. `fieldsUpdated` and `transitionApplied` in the response say what was saved.
+
+**Mentions:** write `@[Name](accountId)` in a comment or description. It is read back in the same form, so editing a text keeps its mentions. Mentions inside bold, italic or code are not converted.
 
 ## Rate limits and retries
 
@@ -308,7 +320,8 @@ Pre-baked workflows your AI agent can invoke directly (via MCP `prompts/list` + 
 | `JIRA_STORY_POINTS_FIELD` | No | Custom field ID for story points (defaults to `customfield_10016`) |
 | `JIRA_EPIC_NAME_FIELD` | No | Custom field ID for the classic Epic Name field (defaults to `customfield_10011`) |
 | `JIRA_TIMEOUT_MS` | No | Per-request timeout in milliseconds (default `30000`) |
-| `JIRA_MAX_RETRIES` | No | Retries after the first attempt (default `3`). Applies to rate limits, and to reads on server errors — never to writes on server errors |
+| `JIRA_ATTACHMENT_DIRS` | No | Extra directories attachments may be read from and saved to, separated by `:` (`;` on Windows). Only the server's working directory is allowed by default |
+| `JIRA_MAX_RETRIES` | No | Retries after the first attempt (default `3`, `0` disables retries). Applies to rate limits, and to reads on server errors — never to writes on server errors |
 | `JIRA_RETRY_BASE_MS` | No | Base backoff delay in milliseconds (default `500`), doubled per attempt with jitter |
 | `JIRA_CONCURRENCY` | No | Parallel requests inside bulk operations (default `5`) |
 | `JIRA_FORCE_ENGLISH` | No | Set to `true` to send `Accept-Language: en-US` with `X-Force-Accept-Language`, so Jira answers with canonical English names instead of the account language |
@@ -319,6 +332,7 @@ See [CHANGELOG.md](CHANGELOG.md) for full version history.
 
 ### Recent
 
+- **4.0.0** — Log work inside a transition (`worklog`, `transitionUpdate`), `@[Name](accountId)` mentions, blocked transitions via `includeUnavailable`, estimate options on worklogs, nested lists in Markdown. `jira_update_issue` saves nothing when the transition is unavailable. Security: strict ids in URLs, dependency updates, attachments limited to the working directory plus `JIRA_ATTACHMENT_DIRS`. **Breaking** — see [MIGRATION.md](MIGRATION.md#migrating-from-3x-to-40).
 - **3.0.0** — Major release. 75 tools (22 new: sprint/version/component lifecycle, edit-screen introspection, bulk field updates, issue links management, remote links, attachment deletion, comment visibility/JSM internal notes, permissions, ranking, backlog). Monolith split into 28 modules with a single tool registry. Rate-limit retries with `Retry-After` and exponential backoff; `startAt` pagination everywhere with one envelope. Full MCP surface: tool annotations, `structuredContent` + 44 `outputSchema`s, prompt arguments with `completion/complete`, resources. Transition matching targets the destination status first (case-insensitive). **Breaking** — see [MIGRATION.md](MIGRATION.md) for the 2.x upgrade path. Requires Node 20+.
 - **2.8.0** — Added `customFields` on create/update/subtask/epic/bulk/clone (set mandatory `customfield_NNNNN`). Added `jira_view_attachment` (inline image view, 53 tools). Added Markdown image embedding (`![alt](media:<id>)`, external URLs) and `includeImages` on `jira_get_issue`. ADF media now reads as `[image: ...]`. Changed: `priority` no longer forced to Medium on create (sent only when provided).
 - **2.7.0** — Added `jira_update_worklog` + `jira_delete_worklog` (52 tools). Fix: `handleAddWatcher` self-watch (was sending null body, now empty string). Fix: `handleGetEpicIssues` split status into todo / inProgress / done. Bump axios 1.15.0 → 1.15.2.
@@ -345,7 +359,7 @@ npm run build
 npm test          # offline: contract snapshots + behaviour + security, no Jira needed
 ```
 
-The test suite runs against a bundled mock of every Jira endpoint the server touches — 173 tests, no credentials required. `UPDATE_SNAPSHOTS=1 npm test` refreshes contract snapshots after an intentional change.
+The test suite runs against a bundled mock of every Jira endpoint the server touches — 206 tests, no credentials required. `UPDATE_SNAPSHOTS=1 npm test` refreshes contract snapshots after an intentional change.
 
 ## License
 

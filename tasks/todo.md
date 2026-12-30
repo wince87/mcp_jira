@@ -345,3 +345,29 @@ resolution surprises for npx, easier to audit"). Після цього релі�
 ## Огляд результатів
 
 (заповнюється після виконання)
+
+---
+
+# Виправлення за аудитом 2026-12-30
+
+- [x] ID в URL: окремий `validatePathId`, без `.`, `?`, `#`; тести на `..`
+- [x] `validateIssueKey` приймає цифри й `_` у ключі проєкту
+- [x] Вкладення: лише cwd і `JIRA_ATTACHMENT_DIRS`, з розкриттям символічних посилань
+- [x] ADF: вкладені списки, `_курсив_`, `__жирний__`, зірочки з пробілами лишаються текстом
+- [x] `JIRA_MAX_RETRIES=0` вимикає повтори
+- [x] Залежності: axios 1.22.0, MCP SDK 1.32.2, оновлений lockfile
+- [x] Прибрати коментарі з коду, оновити CLAUDE.md, README, CHANGELOG
+- [x] `npm test`, `npm audit`, перегляд diff знімків
+
+---
+
+# Покращення з mcpio-jira-improvements.md (2026-12-30)
+
+- [x] 1. `worklog`, `transitionUpdate`, `comment` у запиті переходу; спільний `buildTransitionPayload` для обох інструментів
+- [x] 2. `jira_update_issue`: перехід шукається до запису полів; `fieldsUpdated` / `transitionApplied` у кожній відповіді
+- [x] 3. Діагностика в `failed[]` масових операцій, підказка про `worklog`
+- [x] 4. `includeUnavailable` та `isAvailable` у `jira_list_transitions`
+- [x] 5. `@[Імʼя](accountId)` <-> вузол `mention`
+- [x] 6. `adjustEstimate`, `newEstimate`, `notifyUsers` для worklog
+- [x] Тести, знімки, README, CHANGELOG, CLAUDE.md
+- [ ] Перевірка `update.worklog` на справжній Jira

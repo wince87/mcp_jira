@@ -1,9 +1,10 @@
 import type { AxiosError } from 'axios';
 import type {
   CreateMetaField, ImageContent, JiraAttachment, JiraChangelogHistory, JiraIssueFields, JiraRemoteLink,
-  ToolArgs, ToolResponse,
+  JiraTransition, ToolArgs, ToolResponse,
 } from '../types.js';
 import { jiraApi } from '../http.js';
+import { isRejectedByJira, withDiagnostics } from '../errors.js';
 import { offsetPage, offsetParams, present } from '../args.js';
 import { JIRA_PROJECT_KEY, STORY_POINTS_FIELD } from '../config.js';
 import { collectMediaIds, createADFDocument } from '../adf.js';
@@ -12,18 +13,23 @@ import {
   isImageMime, resolveProjectKey,
 } from '../responses.js';
 import {
-  sanitizeString, validateAccountId, validateFieldMap, validateFieldSelection, validateHttpUrl,
-  validateIssueKey, validateProjectKey, validateSafeParam,
+  sanitizeString, validateAccountId, validateFieldSelection, validateHttpUrl,
+  validateIssueKey, validateProjectKey, validatePathId, validateSafeParam,
 } from '../validation.js';
 import {
-  applyOptionalFields, convertDocFields, describeMetaField, dryRunResult, fetchIssueTypes, postIssue, putIssue,
+  applyOptionalFields, describeMetaField, dryRunResult, fetchIssueTypes, postIssue, putIssue,
   resolveIssueTypeValue, resolvePriorityValue, safeCreateMeta,
 } from '../meta.js';
-import { describeTransitions, fetchTransitions, postTransition, resolveTransition } from '../transitions.js';
+import {
+  buildTransitionPayload, describeTransitions, fetchTransitions, postTransition, resolveTransition,
+  type TransitionPayload,
+} from '../transitions.js';
 import { issueSnapshot, mapCustomFields, mapIssue, mapUser, namesOf, simplifyFieldValue } from '../mappers.js';
 import { defineTool } from '../registry.js';
 import { ACK_OUTPUT, CREATED_ISSUE_OUTPUT, ISSUE_OUTPUT, META_FIELDS_OUTPUT } from '../outputs.js';
-import { PRIORITY_SCHEMA, COMMON_ISSUE_FIELDS_SCHEMA } from '../schemas.js';
+import {
+  COMMON_ISSUE_FIELDS_SCHEMA, MARKDOWN_MENTION_HINT, PRIORITY_SCHEMA, TRANSITION_INPUT_SCHEMA,
+} from '../schemas.js';
 
 export async function handleCreateIssue(a: ToolArgs): Promise<ToolResponse> {
   const { summary, description, issueType = 'Task' } = a;
@@ -104,8 +110,13 @@ export async function handleGetIssue(a: ToolArgs): Promise<ToolResponse> {
 }
 
 export async function handleUpdateIssue(a: ToolArgs): Promise<ToolResponse> {
-  const { summary, description, status, transitionId, transitionFields } = a;
+  const { summary, description, status, transitionId } = a;
   const issueKey = validateIssueKey(a.issueKey);
+  const wantsTransition = Boolean(status || transitionId);
+
+  if (!wantsTransition && [a.comment, a.worklog, a.transitionUpdate].some(present)) {
+    throw new Error('comment, worklog and transitionUpdate are sent with a transition: pass status or transitionId, or use jira_add_comment / jira_add_worklog');
+  }
 
   const fields: Record<string, unknown> = {};
   if (summary) {
@@ -115,54 +126,58 @@ export async function handleUpdateIssue(a: ToolArgs): Promise<ToolResponse> {
     fields.description = createADFDocument(description);
   }
   await applyOptionalFields(a, fields, null);
-
   const hasFieldUpdates = Object.keys(fields).length > 0;
-  if (hasFieldUpdates) {
-    await putIssue(issueKey, fields);
+
+  if (!hasFieldUpdates && !wantsTransition) {
+    return createSuccessResponse({ success: false, message: `No updates provided for ${issueKey}`, fieldsUpdated: false, transitionApplied: false });
   }
 
-  const warnings: string[] = [];
-  let applied: Record<string, unknown> | null = null;
-
-  if (status || transitionId) {
-    const transitionList = await fetchTransitions(issueKey);
-    const requestedId = transitionId !== undefined && transitionId !== null
-      ? validateSafeParam(transitionId, 'transitionId', 30)
-      : null;
+  let transition: JiraTransition | undefined;
+  let payload: TransitionPayload = {};
+  if (wantsTransition) {
+    const requestedId = transitionId ? validatePathId(transitionId, 'transitionId', 30) : null;
     const requestedStatus = requestedId ? null : sanitizeString(status, 100, 'status');
-    const transition = resolveTransition(transitionList, { id: requestedId, status: requestedStatus });
-
-    if (transition) {
-      const payload: Record<string, unknown> = { transition: { id: transition.id } };
-      if (transitionFields !== undefined && transitionFields !== null) {
-        payload.fields = await convertDocFields(validateFieldMap(transitionFields, 'transitionFields'), null);
-      }
-      await postTransition(issueKey, transition.id, payload);
-      applied = { id: transition.id, name: transition.name, to: transition.to?.name };
-    } else {
-      warnings.push(
-        `No transition matching "${requestedId ?? status}" on ${issueKey}. Available: ${describeTransitions(transitionList)}`,
-      );
+    payload = await buildTransitionPayload(a);
+    const available = await fetchTransitions(issueKey);
+    transition = resolveTransition(available, { id: requestedId, status: requestedStatus });
+    if (!transition) {
+      return createSuccessResponse({
+        success: false,
+        message: `Issue ${issueKey} was not changed: the requested transition is not available`,
+        url: createIssueUrl(issueKey),
+        fieldsUpdated: false,
+        transitionApplied: false,
+        warnings: [`No transition matching "${requestedId ?? requestedStatus}" on ${issueKey}. Available: ${describeTransitions(available)}`],
+      });
     }
   }
 
-  if (!hasFieldUpdates && !status && !transitionId) {
-    return createSuccessResponse({ success: false, message: `No updates provided for ${issueKey}` });
+  if (hasFieldUpdates) {
+    try {
+      await putIssue(issueKey, fields);
+    } catch (error) {
+      throw withDiagnostics(error, { fieldsUpdated: isRejectedByJira(error) ? false : 'unknown', transitionApplied: false });
+    }
+  }
+
+  if (transition) {
+    try {
+      await postTransition(issueKey, transition.id, payload);
+    } catch (error) {
+      throw withDiagnostics(error, { fieldsUpdated: hasFieldUpdates, transitionApplied: isRejectedByJira(error) ? false : 'unknown' });
+    }
   }
 
   const result: Record<string, unknown> = {
-    success: warnings.length === 0,
-    message: `Issue ${issueKey} updated${warnings.length > 0 ? ' with warnings' : ' successfully'}`,
+    success: true,
+    message: `Issue ${issueKey} updated successfully`,
     url: createIssueUrl(issueKey),
+    fieldsUpdated: hasFieldUpdates,
+    transitionApplied: transition !== undefined,
   };
-
-  if (applied) {
-    result.transition = applied;
+  if (transition) {
+    result.transition = { id: transition.id, name: transition.name, to: transition.to?.name };
   }
-  if (warnings.length > 0) {
-    result.warnings = warnings;
-  }
-
   return createSuccessResponse(result);
 }
 
@@ -335,7 +350,7 @@ export const CreateIssueTool = defineTool({
     type: 'object' as const,
     properties: {
       summary: { type: 'string', description: 'Issue summary/title' },
-      description: { type: 'string', description: 'Issue description in Markdown. Use [KEY](url) for clickable issue links.' },
+      description: { type: 'string', description: `Issue description in Markdown. Use [KEY](url) for clickable issue links. ${MARKDOWN_MENTION_HINT}` },
       issueType: { type: 'string', description: 'Issue type name or id. Names are localized on non-English instances; a name is resolved to an id automatically. Call jira_get_issue_types for the definitive list.', default: 'Task' },
       priority: PRIORITY_SCHEMA,
       storyPoints: { type: 'number', description: 'Story points estimate (0-1000)' },
@@ -371,16 +386,17 @@ export const UpdateIssueTool = defineTool({
   name: 'jira_update_issue',
   outputSchema: ACK_OUTPUT,
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
-  description: 'Update fields and/or status of an issue. status is matched against the target status of each available transition first (so "In Progress" works even when the transition is named "Start work"), then against transition names, case-insensitively. Use transitionId for an exact transition and transitionFields when the transition screen requires input (e.g. an estimate) — jira_list_transitions with includeFields lists what each one needs. On a 400 the response carries missingRequired and allowedValues.',
+  description: 'Update fields and/or status of an issue. status is matched against the target status of each available transition first (so "In Progress" works even when the transition is named "Start work"), then against transition names, case-insensitively. Use transitionId for an exact transition and transitionFields when the transition screen requires input (e.g. an estimate) — jira_list_transitions with includeFields lists what each one needs. Pass worklog when the transition requires logged time. The transition is looked up before anything is saved: if it is not available, no field is changed. Every response says what was saved in fieldsUpdated and transitionApplied. On a 400 the response carries missingRequired and allowedValues.',
   inputSchema: {
     type: 'object' as const,
     properties: {
       issueKey: { type: 'string', description: 'Issue key to update' },
       summary: { type: 'string', description: 'New summary' },
-      description: { type: 'string', description: 'New description in Markdown. Use [KEY](url) for clickable issue links.' },
+      description: { type: 'string', description: `New description in Markdown. Use [KEY](url) for clickable issue links. ${MARKDOWN_MENTION_HINT}` },
       status: { type: 'string', description: 'Target status name (e.g. "In Progress", "To Do") or transition name. Matched on the transition target status first, then the transition name, case-insensitively.' },
       transitionId: { type: 'string', description: 'Exact transition id from jira_list_transitions. Takes precedence over status.' },
-      transitionFields: { type: 'object', additionalProperties: true, description: 'Fields required by the transition screen, keyed by field ID (e.g. { "customfield_10016": 3, "resolution": { "id": "10000" } }). Call jira_list_transitions with includeFields to see what a transition requires.' },
+      ...TRANSITION_INPUT_SCHEMA,
+      comment: { type: 'string', description: `Comment added with the transition (Markdown). Only valid together with status or transitionId. ${MARKDOWN_MENTION_HINT}` },
       priority: PRIORITY_SCHEMA,
       storyPoints: { type: 'number', description: 'Story points estimate (0-1000)' },
       parent: { type: 'string', description: 'New parent issue key (epic or parent task).' },
@@ -392,7 +408,7 @@ export const UpdateIssueTool = defineTool({
 });
 
 export async function handleDeleteIssueLink(a: ToolArgs): Promise<ToolResponse> {
-  const linkId = validateSafeParam(a.linkId, 'linkId', 30);
+  const linkId = validatePathId(a.linkId, 'linkId', 30);
   await jiraApi.delete(`/issueLink/${linkId}`);
   return createSuccessResponse({ success: true, message: `Issue link ${linkId} deleted` });
 }
@@ -571,7 +587,7 @@ export async function handleAddRemoteLink(a: ToolArgs): Promise<ToolResponse> {
 
 export async function handleDeleteRemoteLink(a: ToolArgs): Promise<ToolResponse> {
   const issueKey = validateIssueKey(a.issueKey);
-  const linkId = validateSafeParam(a.linkId, 'linkId', 40);
+  const linkId = validatePathId(a.linkId, 'linkId', 40);
   await jiraApi.delete(`/issue/${issueKey}/remotelink/${linkId}`);
   return createSuccessResponse({ success: true, message: `Remote link ${linkId} removed from ${issueKey}` });
 }

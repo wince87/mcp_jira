@@ -32,3 +32,26 @@ export const COMMON_ISSUE_FIELDS_SCHEMA = {
     description: 'Rich-text custom fields keyed by field ID, values as Markdown strings converted to ADF. Use when the field type is "doc" and you want the conversion to be explicit.',
   },
 } as const;
+
+export const MARKDOWN_MENTION_HINT = 'Mention a person with @[Name](accountId); get the accountId from jira_search_users.';
+
+export const WORKLOG_OPTIONS_SCHEMA = {
+  adjustEstimate: { type: 'string', enum: ['auto', 'leave', 'new'], description: 'How the remaining estimate changes. "auto" (Jira default) adjusts it by the logged time, "leave" keeps it, "new" sets it to newEstimate.' },
+  newEstimate: { type: 'string', description: 'New remaining estimate, e.g. "2d", "3h". Required with adjustEstimate "new" and only allowed there.' },
+  notifyUsers: { type: 'boolean', description: 'Whether watchers are notified by email. Jira default is true.' },
+} as const;
+
+export const TRANSITION_INPUT_SCHEMA = {
+  transitionFields: { type: 'object', additionalProperties: true, description: 'Fields required by the transition screen, keyed by field ID (e.g. { "customfield_10016": 3, "resolution": { "id": "10000" } }). Call jira_list_transitions with includeFields to see what a transition requires.' },
+  transitionUpdate: { type: 'object', additionalProperties: { type: 'array', items: { type: 'object' } }, description: 'Raw Jira "update" operations sent with the transition, keyed by field ID, e.g. { "labels": [ { "add": "released" } ] }. For fields Jira accepts only through update. Values are sent as is, so rich text must already be ADF.' },
+  worklog: {
+    type: 'object',
+    properties: {
+      timeSpent: { type: 'string', description: 'Jira duration, e.g. "30m", "2h 30m".' },
+      started: { type: 'string', description: 'ISO 8601 with millis and offset, e.g. "2024-01-15T09:00:00.000+0000". Defaults to now.' },
+      comment: { type: 'string', description: 'Worklog comment in Markdown.' },
+    },
+    required: ['timeSpent'],
+    description: 'Time logged as part of the transition itself. Needed when a workflow validator asks to log work: a separate jira_add_worklog call does not satisfy it.',
+  },
+} as const;

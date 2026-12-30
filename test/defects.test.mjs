@@ -134,9 +134,6 @@ test('worklogs still accept an explicit page window', async () => {
 });
 
 test('createmeta issue types are read from the `issueTypes` key Jira actually sends', async () => {
-  // Regression: the code read `values` (the key every *other* paginated
-  // Jira endpoint uses), so on a real instance the list came back empty
-  // and every create-by-type-name failed with an empty "Available:" list.
   const result = await server.call('jira_get_issue_types', { projectKey: 'TEST' });
   assert.ok(result.data.issueTypes.length > 0, 'issue types must not be empty');
   assert.ok(
@@ -149,8 +146,6 @@ test('createmeta issue types are read from the `issueTypes` key Jira actually se
 });
 
 test('createmeta issue types still work if an instance returns the `values` key', async () => {
-  // A fresh project key each time — the metadata cache is process-wide
-  // and would otherwise serve the previous test's list.
   mock.respondOnce('GET', '/rest/api/3/issue/createmeta/LEGACY/issuetypes', 200, {
     values: [{ id: '10004', name: 'Bug', subtask: false }],
     total: 1, maxResults: 200, startAt: 0,

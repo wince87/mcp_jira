@@ -1,6 +1,8 @@
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { existsSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startMock } from './mock-jira.mjs';
@@ -40,13 +42,50 @@ async function expectRejected(tool, args, reason) {
   return result;
 }
 
-test('attachment upload path stays inside cwd or HOME', async () => {
+test('attachment upload path stays inside cwd', async () => {
   await expectRejected('jira_add_attachment', { issueKey: 'TEST-1', filePath: '/etc/passwd' }, 'path traversal on upload');
   await expectRejected('jira_add_attachment', { issueKey: 'TEST-1', filePath: '../../../../etc/passwd' }, 'relative traversal on upload');
 });
 
-test('attachment download path stays inside cwd or HOME', async () => {
+test('attachment download path stays inside cwd', async () => {
   await expectRejected('jira_download_attachment', { attachmentId: '9001', savePath: '/etc/cron.d/pwn' }, 'path traversal on download');
+});
+
+test('attachments cannot be read from the home directory by default', async () => {
+  const result = await expectRejected('jira_add_attachment', { issueKey: 'TEST-1', filePath: join(homedir(), '.ssh', 'id_rsa') }, 'home directory upload');
+  assert.match(JSON.stringify(result), /JIRA_ATTACHMENT_DIRS/);
+});
+
+test('JIRA_ATTACHMENT_DIRS allows a directory but not symlinks leading out of it', async () => {
+  const allowed = realpathSync(mkdtempSync(join(tmpdir(), 'jira-allowed-')));
+  const outside = realpathSync(mkdtempSync(join(tmpdir(), 'jira-outside-')));
+  const scoped = await startServer({ url: mock.url, env: { JIRA_ATTACHMENT_DIRS: allowed } });
+  try {
+    writeFileSync(join(allowed, 'ok.txt'), 'ok');
+    writeFileSync(join(outside, 'secret.txt'), 'secret');
+    symlinkSync(join(outside, 'secret.txt'), join(allowed, 'link.txt'));
+    symlinkSync(join(outside, 'created.txt'), join(allowed, 'dangling.txt'));
+    symlinkSync(outside, join(allowed, 'dir'));
+
+    const accepted = await scoped.call('jira_add_attachment', { issueKey: 'TEST-1', filePath: join(allowed, 'ok.txt') });
+    assert.ok(!accepted.isError, JSON.stringify(accepted));
+
+    mock.reset();
+    for (const filePath of [join(allowed, 'link.txt'), join(allowed, 'dir', 'secret.txt'), join(`${allowed}-sibling`, 'x.txt')]) {
+      const result = await scoped.call('jira_add_attachment', { issueKey: 'TEST-1', filePath });
+      assert.equal(result.isError, true, `${filePath} must be rejected`);
+    }
+    for (const savePath of [join(allowed, 'dangling.txt'), join(allowed, 'dir', 'created.txt')]) {
+      const result = await scoped.call('jira_download_attachment', { attachmentId: '9001', savePath });
+      assert.equal(result.isError, true, `${savePath} must be rejected`);
+    }
+    assert.equal(mock.requests.length, 0, 'rejected paths must not reach Jira');
+    assert.ok(!existsSync(join(outside, 'created.txt')));
+  } finally {
+    scoped.stop();
+    rmSync(allowed, { recursive: true, force: true });
+    rmSync(outside, { recursive: true, force: true });
+  }
 });
 
 test('accountId is validated before reaching JQL or the API', async () => {
@@ -92,6 +131,41 @@ test('path parameters reject slashes', async () => {
   await expectRejected('jira_view_attachment', { attachmentId: traversal }, 'attachmentId on view');
   await expectRejected('jira_link_issues', { inwardIssue: 'TEST-1', outwardIssue: 'TEST-2', linkType: traversal }, 'linkType');
   await expectRejected('jira_create_issue', { summary: 's', description: 'd', issueType: traversal }, 'issueType');
+});
+
+test('ids used in URLs cannot change the request path or query', async () => {
+  for (const id of ['..', '.', '1?deleteSubtasks=true', '1#x', '%2e%2e']) {
+    const cases = [
+      ['jira_delete_comment', { issueKey: 'TEST-1', commentId: id }],
+      ['jira_update_comment', { issueKey: 'TEST-1', commentId: id, comment: 'x' }],
+      ['jira_delete_worklog', { issueKey: 'TEST-1', worklogId: id }],
+      ['jira_update_worklog', { issueKey: 'TEST-1', worklogId: id, timeSpent: '1h' }],
+      ['jira_delete_attachment', { attachmentId: id }],
+      ['jira_view_attachment', { attachmentId: id }],
+      ['jira_get_filter', { filterId: id }],
+      ['jira_update_version', { versionId: id, name: 'x' }],
+      ['jira_delete_version', { versionId: id }],
+      ['jira_update_component', { componentId: id, name: 'x' }],
+      ['jira_delete_component', { componentId: id }],
+      ['jira_delete_issue_link', { linkId: id }],
+      ['jira_delete_remote_link', { issueKey: 'TEST-1', linkId: id }],
+    ];
+    for (const [tool, args] of cases) {
+      mock.reset();
+      const result = await expectRejected(tool, args, `${tool} with id ${id}`);
+      assert.match(JSON.stringify(result), /only letters, digits/, `${tool} must fail on the id itself`);
+      assert.equal(mock.requests.length, 0, `${tool} must not send any request`);
+    }
+  }
+});
+
+test('issue keys accept digits and underscores in the project part', async () => {
+  for (const issueKey of ['AB2-1', 'A_B-1']) {
+    mock.reset();
+    await server.call('jira_get_issue', { issueKey });
+    assert.equal(mock.requests[0]?.path, `/rest/api/3/issue/${issueKey}`);
+  }
+  await expectRejected('jira_get_issue', { issueKey: '2AB-1' }, 'project key must start with a letter');
 });
 
 test('issue and project keys are validated', async () => {

@@ -5,16 +5,21 @@ import { JIRA_CONCURRENCY } from '../config.js';
 import { mapWithConcurrency } from '../concurrency.js';
 import { present } from '../args.js';
 import { JiraDiagnosticError } from '../errors.js';
-import { describeTransitions, fetchTransitions, postTransition, resolveTransition } from '../transitions.js';
+import { buildTransitionPayload, describeTransitions, fetchTransitions, postTransition, resolveTransition } from '../transitions.js';
 import { createADFDocument } from '../adf.js';
 import { createIssueUrl, createSuccessResponse, resolveProjectKey } from '../responses.js';
 import {
-  sanitizeString, validateFieldMap, validateIssueKey, validateLabels, validateSafeParam,
+  sanitizeString, validateIssueKey, validateLabels, validatePathId, validateSafeParam,
 } from '../validation.js';
-import { applyOptionalFields, convertDocFields, putIssue, resolveIssueTypeValue, safeCreateMeta } from '../meta.js';
+import { applyOptionalFields, putIssue, resolveIssueTypeValue, safeCreateMeta } from '../meta.js';
 import { defineTool } from '../registry.js';
 import { BULK_RESULT_OUTPUT } from '../outputs.js';
-import { PRIORITY_SCHEMA, COMMON_ISSUE_FIELDS_SCHEMA } from '../schemas.js';
+import { PRIORITY_SCHEMA, COMMON_ISSUE_FIELDS_SCHEMA, MARKDOWN_MENTION_HINT, TRANSITION_INPUT_SCHEMA } from '../schemas.js';
+
+interface BulkFailure extends Record<string, unknown> {
+  issueKey: string;
+  error: string;
+}
 
 export async function handleBulkCreateIssues(a: ToolArgs): Promise<ToolResponse> {
   const { issues } = a;
@@ -54,16 +59,17 @@ export async function handleBulkCreateIssues(a: ToolArgs): Promise<ToolResponse>
   });
 }
 
-function describeFailure(error: unknown): string {
+function describeFailure(issueKey: string, error: unknown): BulkFailure {
   const source = error instanceof JiraDiagnosticError ? error.original : error;
   const axiosError = source as AxiosError<{ errorMessages?: string[]; errors?: Record<string, string> }>;
-  return axiosError.response?.data?.errorMessages?.filter(Boolean).join('; ')
-    || Object.entries(axiosError.response?.data?.errors ?? {}).map(([field, message]) => `${field}: ${message}`).join('; ')
+  const message = axiosError.response?.data?.errorMessages?.filter(Boolean).join('; ')
+    || Object.entries(axiosError.response?.data?.errors ?? {}).map(([field, text]) => `${field}: ${text}`).join('; ')
     || (source instanceof Error ? source.message : String(source));
+  return { ...(error instanceof JiraDiagnosticError ? error.diagnostics : {}), issueKey, error: message };
 }
 
 export async function handleBulkTransitionIssues(a: ToolArgs): Promise<ToolResponse> {
-  const { issueKeys, transitionId, transitionName, status, comment, transitionFields } = a;
+  const { issueKeys, transitionId, transitionName, status } = a;
   if (!Array.isArray(issueKeys) || issueKeys.length === 0) {
     throw new Error('issueKeys must be a non-empty array');
   }
@@ -73,15 +79,10 @@ export async function handleBulkTransitionIssues(a: ToolArgs): Promise<ToolRespo
   }
   const validatedKeys = issueKeys.map(k => validateIssueKey(k));
   const resolvedId = transitionId !== undefined && transitionId !== null
-    ? validateSafeParam(transitionId, 'transitionId', 30)
+    ? validatePathId(transitionId, 'transitionId', 30)
     : null;
   const resolvedTarget = resolvedId ? null : sanitizeString(target, 100, 'status');
-  const commentADF = comment !== undefined && comment !== null
-    ? createADFDocument(sanitizeString(comment, 5000, 'comment'))
-    : null;
-  const screenFields = transitionFields !== undefined && transitionFields !== null
-    ? await convertDocFields(validateFieldMap(transitionFields, 'transitionFields'), null)
-    : null;
+  const payload = await buildTransitionPayload(a);
 
   const outcomes = await mapWithConcurrency(validatedKeys, JIRA_CONCURRENCY, async (issueKey) => {
     try {
@@ -93,19 +94,15 @@ export async function handleBulkTransitionIssues(a: ToolArgs): Promise<ToolRespo
         );
       }
 
-      const payload: Record<string, unknown> = { transition: { id: transition.id } };
-      if (screenFields) payload.fields = screenFields;
-      if (commentADF) payload.update = { comment: [{ add: { body: commentADF } }] };
-
       await postTransition(issueKey, transition.id, payload);
       return { issueKey, transition: transition.name, to: transition.to?.name };
     } catch (error) {
-      return { issueKey, error: describeFailure(error) };
+      return describeFailure(issueKey, error);
     }
   });
 
-  const succeeded = outcomes.filter((o): o is { issueKey: string; transition: string; to?: string } => !('error' in o));
-  const failed = outcomes.filter((o): o is { issueKey: string; error: string } => 'error' in o);
+  const succeeded = outcomes.filter((o): o is { issueKey: string; transition: string; to: string | undefined } => !('error' in o));
+  const failed = outcomes.filter((o): o is BulkFailure => 'error' in o);
 
   return createSuccessResponse({
     total: validatedKeys.length,
@@ -150,12 +147,12 @@ export async function handleBulkUpdateIssues(a: ToolArgs): Promise<ToolResponse>
       await putIssue(issueKey, fields, update);
       return { issueKey };
     } catch (error) {
-      return { issueKey, error: describeFailure(error) };
+      return describeFailure(issueKey, error);
     }
   });
 
   const succeeded = outcomes.filter(o => !('error' in o)).map(o => o.issueKey);
-  const failed = outcomes.filter((o): o is { issueKey: string; error: string } => 'error' in o);
+  const failed = outcomes.filter((o): o is BulkFailure => 'error' in o);
 
   return createSuccessResponse({
     total: validatedKeys.length,
@@ -222,7 +219,7 @@ export const BulkTransitionIssuesTool = defineTool({
   name: 'jira_bulk_transition_issues',
   outputSchema: BULK_RESULT_OUTPUT,
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
-  description: 'Apply the same status transition to multiple issues. Iterates client-side; failures are collected per issue and returned. status is matched against each transition target status first, then transition names, case-insensitively — so "In Progress" works even where the transition is called "Start work". Use transitionFields when the transition screen requires input.',
+  description: 'Apply the same status transition to multiple issues. Iterates client-side; failures are collected per issue and returned. status is matched against each transition target status first, then transition names, case-insensitively — so "In Progress" works even where the transition is called "Start work". Use transitionFields when the transition screen requires input, and worklog when it requires logged time; the same worklog is added to every issue. Each failed entry carries the transition screen fields when Jira rejects the transition.',
   inputSchema: {
     type: 'object' as const,
     properties: {
@@ -234,8 +231,8 @@ export const BulkTransitionIssuesTool = defineTool({
       transitionId: { type: 'string', description: 'Exact transition ID from jira_list_transitions. Takes precedence over status.' },
       status: { type: 'string', description: 'Target status name (e.g. "In Progress") or transition name. Resolved per issue.' },
       transitionName: { type: 'string', description: 'Deprecated alias for status, kept for compatibility.' },
-      transitionFields: { type: 'object', additionalProperties: true, description: 'Fields required by the transition screen, keyed by field ID. Call jira_list_transitions with includeFields to see what a transition requires.' },
-      comment: { type: 'string', description: 'Optional comment added during the transition (Markdown)' },
+      ...TRANSITION_INPUT_SCHEMA,
+      comment: { type: 'string', description: `Optional comment added during the transition (Markdown). ${MARKDOWN_MENTION_HINT}` },
     },
     required: ['issueKeys'],
   },

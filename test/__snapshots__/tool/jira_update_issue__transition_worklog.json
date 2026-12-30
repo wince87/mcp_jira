@@ -1,0 +1,85 @@
+{
+  "isError": false,
+  "data": {
+    "success": true,
+    "message": "Issue WORKLOG-1 updated successfully",
+    "url": "https://jira.test/browse/WORKLOG-1",
+    "fieldsUpdated": false,
+    "transitionApplied": true,
+    "transition": {
+      "id": "31",
+      "name": "Resolve",
+      "to": "Done"
+    }
+  },
+  "contentTypes": [
+    "text"
+  ],
+  "hasStructuredContent": true,
+  "requests": [
+    {
+      "method": "GET",
+      "path": "/rest/api/3/issue/WORKLOG-1/transitions"
+    },
+    {
+      "method": "POST",
+      "path": "/rest/api/3/issue/WORKLOG-1/transitions",
+      "body": {
+        "transition": {
+          "id": "31"
+        },
+        "update": {
+          "labels": [
+            {
+              "add": "released"
+            }
+          ],
+          "comment": [
+            {
+              "add": {
+                "body": {
+                  "type": "doc",
+                  "version": 1,
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "Closing"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "worklog": [
+            {
+              "add": {
+                "timeSpent": "30m",
+                "comment": {
+                  "type": "doc",
+                  "version": 1,
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "Fixed"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                "started": "2026-12-30T11:50:00.000+0200"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

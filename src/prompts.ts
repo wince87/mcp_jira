@@ -944,7 +944,7 @@ Step 2 - Decide intent:
 
 Step 3 - Download:
 - jira_download_attachment with attachmentId and savePath
-  savePath must be inside cwd or user home (sandbox rule)
+  savePath must be inside cwd or a JIRA_ATTACHMENT_DIRS directory (sandbox rule)
 - After download, any downstream tool (e.g. image-read, text-read) can open the file locally
 
 Step 3b - Inspect or remove:
@@ -961,7 +961,7 @@ Step 5 - Report:
 - <filename> (<mimeType>, <size>) - <id>
   <downloaded to: path | new upload: filename>
 
-Never guess attachment id - always fetch list first. Never upload files from outside cwd/home.`,
+Never guess attachment id - always fetch list first. Never upload files from outside cwd or JIRA_ATTACHMENT_DIRS.`,
   },
   'jira-watcher-management': {
     description: 'Manage issue watchers (subscribe team, audit who is watching, unsubscribe stale).',
@@ -1047,7 +1047,8 @@ Step 4 - Optional comment:
 
 Step 5 - Execute:
 - jira_bulk_transition_issues with issueKeys + transitionId OR transitionName (+ comment)
-- Returns succeeded[] and failed[{issueKey,error}]
+- If the workflow requires logged time, pass worklog: { timeSpent } - it is added to EVERY issue, so confirm the amount with the user
+- Returns succeeded[] and failed[{issueKey,error}]; a failed entry may also carry transitionFields and worklogHint saying what the transition screen expects
 
 Step 6 - Report:
 ## Bulk transition: <N> issues -> <status>

@@ -8,6 +8,18 @@ export class JiraDiagnosticError extends Error {
   }
 }
 
+export function withDiagnostics(error: unknown, extra: Record<string, unknown>): JiraDiagnosticError {
+  return error instanceof JiraDiagnosticError
+    ? new JiraDiagnosticError(error.original, { ...error.diagnostics, ...extra })
+    : new JiraDiagnosticError(error, extra);
+}
+
+export function isRejectedByJira(error: unknown): boolean {
+  const source = error instanceof JiraDiagnosticError ? error.original : error;
+  const status = (source as AxiosError).response?.status;
+  return status !== undefined && status >= 400 && status < 500;
+}
+
 export function handleError(error: unknown): ToolResponse {
   const isDevelopment = process.env.NODE_ENV === 'development';
   const source = error instanceof JiraDiagnosticError ? error.original : error;

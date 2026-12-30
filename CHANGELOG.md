@@ -2,6 +2,34 @@
 
 All notable changes to this project will be documented in this file.
 
+## [4.0.0] - 2026-12-30
+
+See [MIGRATION.md](MIGRATION.md#migrating-from-3x-to-40) for the changes that can affect existing workflows.
+
+### Added
+- `jira_update_issue` and `jira_bulk_transition_issues` accept `worklog` (time logged inside the transition, for workflows that validate it) and `transitionUpdate` (raw Jira `update` operations); `jira_update_issue` also accepts `comment` with a transition
+- `jira_list_transitions` accepts `includeUnavailable` and then returns `isAvailable` for each transition
+- `@[Name](accountId)` in Markdown creates a real mention
+- `adjustEstimate`, `newEstimate` and `notifyUsers` on `jira_add_worklog`, `jira_update_worklog` and `jira_delete_worklog`
+
+### Changed
+- `jira_update_issue` looks up the transition before saving fields: if it is not available, nothing is saved. Previously the fields were saved anyway. If the field change is what makes the transition available, use two calls
+- `jira_update_issue` responses and errors carry `fieldsUpdated` and `transitionApplied` (`"unknown"` when Jira did not confirm the outcome)
+- `failed` entries of `jira_bulk_transition_issues` and `jira_bulk_update_issues` carry the same diagnostics as single-issue tools, plus `worklogHint` when the transition screen has a worklog field and no time was sent
+- Mentions are read as `@[Name](accountId)` instead of `@@Name`
+
+### Security
+- Ids placed in request URLs (comment, worklog, attachment, filter, version, component, link) accept only letters, digits, `_` and `-`. Previously `..`, `?` and `#` passed validation, so `jira_delete_comment` with `commentId: ".."` sent `DELETE` to the issue itself
+- **Behaviour change:** attachments can be read from and saved to the working directory only. The home directory is no longer allowed by default, because it exposed files such as `~/.ssh/id_rsa`. List extra directories in `JIRA_ATTACHMENT_DIRS`. Symbolic links are resolved before the check
+- `axios` 1.15.2 -> 1.22.0, `@modelcontextprotocol/sdk` 1.29.0 -> 1.32.2, transitive dependencies refreshed; `npm audit` reports no vulnerabilities
+
+### Fixed
+- Issue keys whose project part contains digits or underscores (`AB2-1`, `A_B-1`) were rejected
+- Nested Markdown lists were flattened when written to and read from Jira
+- `2 * 3 * 4` was turned into italics
+- `_italic_` and `__bold__` were left as plain text
+- `JIRA_MAX_RETRIES=0` stopped the server from starting; it now disables retries
+
 ## [3.0.2] - 2026-08-14
 
 ### Fixed

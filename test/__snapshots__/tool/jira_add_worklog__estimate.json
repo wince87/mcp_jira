@@ -1,0 +1,31 @@
+{
+  "isError": false,
+  "data": {
+    "success": true,
+    "id": "40002",
+    "issueKey": "TEST-1",
+    "timeSpent": "1h",
+    "author": {
+      "accountId": "5b10a2844c20165700ede21g",
+      "displayName": "Vova Press"
+    }
+  },
+  "contentTypes": [
+    "text"
+  ],
+  "hasStructuredContent": true,
+  "requests": [
+    {
+      "method": "POST",
+      "path": "/rest/api/3/issue/TEST-1/worklog",
+      "query": {
+        "adjustEstimate": "new",
+        "newEstimate": "2h",
+        "notifyUsers": "false"
+      },
+      "body": {
+        "timeSpent": "1h"
+      }
+    }
+  ]
+}

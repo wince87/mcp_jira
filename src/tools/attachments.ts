@@ -6,7 +6,7 @@ import { mapAttachment } from '../mappers.js';
 import {
   MAX_INLINE_IMAGE_BYTES, createMixedResponse, createSuccessResponse, imageContent, isImageMime,
 } from '../responses.js';
-import { sanitizeString, validateAttachmentPath, validateIssueKey, validateSafeParam } from '../validation.js';
+import { sanitizeString, validateAttachmentPath, validateIssueKey, validatePathId } from '../validation.js';
 import { defineTool } from '../registry.js';
 import { ACK_OUTPUT } from '../outputs.js';
 
@@ -47,7 +47,7 @@ export async function handleAddAttachment(a: ToolArgs): Promise<ToolResponse> {
 }
 
 export async function handleDownloadAttachment(a: ToolArgs): Promise<ToolResponse> {
-  const attachmentId = validateSafeParam(a.attachmentId, 'attachmentId', 50);
+  const attachmentId = validatePathId(a.attachmentId, 'attachmentId', 50);
   const savePath = sanitizeString(a.savePath, 500, 'savePath');
   const absolutePath = validateAttachmentPath(savePath);
 
@@ -71,7 +71,7 @@ export async function handleDownloadAttachment(a: ToolArgs): Promise<ToolRespons
 }
 
 export async function handleViewAttachment(a: ToolArgs): Promise<ToolResponse> {
-  const attachmentId = validateSafeParam(a.attachmentId, 'attachmentId', 50);
+  const attachmentId = validatePathId(a.attachmentId, 'attachmentId', 50);
 
   const metaResponse = await jiraApi.get(`/attachment/${attachmentId}`);
   const meta = metaResponse.data;
@@ -111,7 +111,7 @@ export const AddAttachmentTool = defineTool({
   name: 'jira_add_attachment',
   outputSchema: ACK_OUTPUT,
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
-  description: 'Attach a local file to a Jira issue.',
+  description: 'Attach a local file to a Jira issue. The file must be within cwd or a directory listed in JIRA_ATTACHMENT_DIRS.',
   inputSchema: {
     type: 'object' as const,
     properties: {
@@ -127,7 +127,7 @@ export const DownloadAttachmentTool = defineTool({
   name: 'jira_download_attachment',
   outputSchema: ACK_OUTPUT,
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
-  description: 'Download an attachment from Jira to a local file. Destination path must be within cwd or user home.',
+  description: 'Download an attachment from Jira to a local file. Destination path must be within cwd or a directory listed in JIRA_ATTACHMENT_DIRS.',
   inputSchema: {
     type: 'object' as const,
     properties: {
@@ -154,7 +154,7 @@ export const ViewAttachmentTool = defineTool({
 });
 
 export async function handleDeleteAttachment(a: ToolArgs): Promise<ToolResponse> {
-  const attachmentId = validateSafeParam(a.attachmentId, 'attachmentId', 50);
+  const attachmentId = validatePathId(a.attachmentId, 'attachmentId', 50);
   await jiraApi.delete(`/attachment/${attachmentId}`);
   return createSuccessResponse({ success: true, message: `Attachment ${attachmentId} deleted permanently` });
 }

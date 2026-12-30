@@ -178,6 +178,25 @@ const TRANSITIONS = [
   },
 ];
 
+const WORKLOG_TRANSITION = {
+  id: '31',
+  name: 'Resolve',
+  to: { id: '5', name: 'Done', statusCategory: { key: 'done', name: 'Done' } },
+  fields: { worklog: { fieldId: 'worklog', name: 'Log Work', required: false, schema: { type: 'array', items: 'worklog' } } },
+};
+
+const BLOCKED_TRANSITION = {
+  id: '41',
+  name: 'Approve',
+  to: { id: '6', name: 'Approved', statusCategory: { key: 'done', name: 'Done' } },
+  isAvailable: false,
+  fields: {},
+};
+
+function transitionsFor(key) {
+  return key === 'WORKLOG-1' ? [WORKLOG_TRANSITION] : TRANSITIONS;
+}
+
 const COMMENTS = [
   { id: '30001', author: USER, body: adf('First comment'), created: '2026-08-01T12:00:00.000+0000', updated: '2026-08-01T12:00:00.000+0000' },
   { id: '30002', author: OTHER_USER, body: adf('Second comment'), created: '2026-08-02T12:00:00.000+0000', updated: '2026-08-02T12:00:00.000+0000' },
@@ -311,9 +330,10 @@ const ROUTES = [
     },
   }]],
   ['GET', '/rest/api/3/issue/:key/transitions', (p, q) => {
-    const list = q.expand === 'transitions.fields'
-      ? TRANSITIONS
-      : TRANSITIONS.map(({ fields, ...rest }) => rest);
+    const known = q.includeUnavailableTransitions === 'true'
+      ? [...transitionsFor(p.key).map(t => ({ ...t, isAvailable: true })), BLOCKED_TRANSITION]
+      : transitionsFor(p.key);
+    const list = q.expand === 'transitions.fields' ? known : known.map(({ fields, ...rest }) => rest);
     return [200, { transitions: q.transitionId ? list.filter(t => t.id === q.transitionId) : list }];
   }],
   ['GET', '/rest/api/3/issue/:key/watchers', () => [200, { isWatching: true, watchCount: 1, watchers: [USER] }]],
@@ -331,8 +351,9 @@ const ROUTES = [
     id: '9002', filename: 'upload.txt', size: 12, mimeType: 'text/plain', content: 'https://mock/attachment/content/9002',
   }]]],
   ['POST', '/rest/api/3/issue/:key/transitions', (p, q, body) => {
-    const transition = TRANSITIONS.find(t => t.id === body?.transition?.id);
+    const transition = transitionsFor(p.key).find(t => t.id === body?.transition?.id);
     if (!transition) return [400, { errorMessages: ['Transition is not valid'], errors: {} }];
+    if (transition.fields.worklog && !body.update?.worklog) return [400, { errorMessages: ['Please Log Work'], errors: {} }];
     const required = Object.entries(transition.fields ?? {}).filter(([, f]) => f.required).map(([id]) => id);
     const missing = required.filter(id => body?.fields?.[id] === undefined);
     if (missing.length > 0) {

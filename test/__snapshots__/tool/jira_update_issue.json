@@ -3,7 +3,9 @@
   "data": {
     "success": true,
     "message": "Issue TEST-1 updated successfully",
-    "url": "https://jira.test/browse/TEST-1"
+    "url": "https://jira.test/browse/TEST-1",
+    "fieldsUpdated": true,
+    "transitionApplied": false
   },
   "contentTypes": [
     "text"

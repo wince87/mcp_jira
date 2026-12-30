@@ -1,10 +1,11 @@
-import { resolve } from 'node:path';
+import { existsSync, lstatSync, realpathSync } from 'node:fs';
+import { basename, delimiter, dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path';
 
 export function validateIssueKey(key: unknown): string {
   if (!key || typeof key !== 'string') {
     throw new Error('Invalid issue key: must be a string');
   }
-  if (!/^[A-Z]+-\d+$/.test(key)) {
+  if (!/^[A-Z][A-Z0-9_]*-\d+$/.test(key)) {
     throw new Error(`Invalid issue key format: ${key}. Expected format: PROJECT-123`);
   }
   return key;
@@ -46,6 +47,14 @@ export function validateSafeParam(str: unknown, fieldName: string, maxLength: nu
     throw new Error(`Invalid ${fieldName}: contains unsafe characters`);
   }
   return value;
+}
+
+export function validatePathId(value: unknown, fieldName: string, maxLength: number = 100): string {
+  const id = sanitizeString(value, maxLength, fieldName);
+  if (!/^[a-zA-Z0-9_-]+$/.test(id)) {
+    throw new Error(`Invalid ${fieldName}: only letters, digits, "_" and "-" are allowed`);
+  }
+  return id;
 }
 
 export function validateMaxResults(maxResults: unknown): number {
@@ -111,6 +120,19 @@ export function validateFieldMap(fields: unknown, paramName: string): Record<str
   return result;
 }
 
+export function validateUpdateOperations(input: unknown, paramName: string): Record<string, Record<string, unknown>[]> {
+  const result: Record<string, Record<string, unknown>[]> = {};
+  for (const [key, operations] of Object.entries(validateFieldMap(input, paramName))) {
+    const isValid = Array.isArray(operations) && operations.length > 0
+      && operations.every(operation => typeof operation === 'object' && operation !== null && !Array.isArray(operation));
+    if (!isValid) {
+      throw new Error(`Field "${key}" in ${paramName} must be a non-empty array of operations like [{ "add": ... }]`);
+    }
+    result[key] = operations as Record<string, unknown>[];
+  }
+  return result;
+}
+
 export function validateReferenceList(input: unknown, fieldName: string): Record<string, string>[] {
   if (!Array.isArray(input)) {
     throw new Error(`${fieldName} must be an array of names or numeric ids`);
@@ -172,13 +194,30 @@ export function validateISO8601(value: unknown, fieldName: string = 'datetime'):
   return value;
 }
 
-export const ALLOWED_ATTACHMENT_BASES: string[] = [process.cwd(), process.env.HOME ?? ''].filter((b): b is string => b.length > 0);
+function resolveSymlinks(path: string): string {
+  if (existsSync(path)) return realpathSync(path);
+  if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) {
+    throw new Error('filePath must not be a broken symbolic link');
+  }
+  const parent = dirname(path);
+  return parent === path ? path : join(resolveSymlinks(parent), basename(path));
+}
+
+function isWithin(base: string, target: string): boolean {
+  const path = relative(base, target);
+  return path !== '..' && !path.startsWith(`..${sep}`) && !isAbsolute(path);
+}
+
+const ALLOWED_ATTACHMENT_BASES: string[] = [process.cwd(), ...(process.env.JIRA_ATTACHMENT_DIRS ?? '').split(delimiter)]
+  .map(base => base.trim())
+  .filter(base => base.length > 0)
+  .map(base => resolveSymlinks(resolve(base)))
+  .filter(base => base !== parse(base).root);
 
 export function validateAttachmentPath(filePath: string): string {
-  const absolutePath = resolve(filePath);
-  const withinAllowed = ALLOWED_ATTACHMENT_BASES.some(base => absolutePath === base || absolutePath.startsWith(base + '/'));
-  if (!withinAllowed) {
-    throw new Error('filePath must be within the current working directory or user home directory');
+  const absolutePath = resolveSymlinks(resolve(filePath));
+  if (!ALLOWED_ATTACHMENT_BASES.some(base => isWithin(base, absolutePath))) {
+    throw new Error('File path must be within the current working directory or a directory listed in JIRA_ATTACHMENT_DIRS');
   }
   return absolutePath;
 }

@@ -1,6 +1,6 @@
 import { JIRA_PROJECT_KEY } from './config.js';
 import { jiraApi } from './http.js';
-import { validateIssueKey, validateProjectKey, validateSafeParam } from './validation.js';
+import { validateIssueKey, validateProjectKey, validatePathId, validateSafeParam } from './validation.js';
 import { fetchCreateFields, describeMetaField, resolveIssueType } from './meta.js';
 import { ISSUE_LIST_FIELDS, mapFilter, mapIssue, mapIssueSummary, mapProject } from './mappers.js';
 import { buildJql, equalsClause } from './jql.js';
@@ -101,7 +101,7 @@ export async function readResource(uri: string): Promise<unknown> {
 
   const filter = uri.match(/^jira:\/\/filter\/([^/]+)$/);
   if (filter) {
-    const filterId = validateSafeParam(decodeURIComponent(filter[1]), 'filterId', 30);
+    const filterId = validatePathId(decodeURIComponent(filter[1]), 'filterId', 30);
     const response = await jiraApi.get(`/filter/${filterId}`);
     return mapFilter(response.data);
   }

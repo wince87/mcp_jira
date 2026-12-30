@@ -1,3 +1,37 @@
+# Migrating from 3.x to 4.0
+
+No tool was removed or renamed.
+
+## 1. Attachments: the home directory is no longer allowed by default
+
+`jira_add_attachment` and `jira_download_attachment` work only inside the server's working
+directory. To allow more directories, list them in `JIRA_ATTACHMENT_DIRS`, separated by `:`
+(`;` on Windows). Use absolute paths, `~` is not expanded.
+
+```json
+{ "env": { "JIRA_ATTACHMENT_DIRS": "/Users/me/Downloads:/Users/me/reports" } }
+```
+
+Symbolic links are resolved first, so a link inside an allowed directory cannot lead out of it.
+
+## 2. `jira_update_issue` looks up the transition before saving fields
+
+In 3.x the fields were saved even when the requested status was not available. Now nothing is
+saved in that case, and the response has `success: false`, `fieldsUpdated: false` and
+`transitionApplied: false`. If changing a field is what makes the transition available, make two
+calls: first the field, then the status.
+
+## 3. Mentions are read as `@[Name](accountId)`
+
+In 3.x a mention was read as `@@Name`. The new form is also accepted on write.
+
+## 4. Stricter ids
+
+Comment, worklog, attachment, filter, version, component, link and transition ids accept only
+letters, digits, `_` and `-`. Real Jira ids are not affected.
+
+---
+
 # Migrating from 2.x to 3.0
 
 Everything here is a change you can see from the outside. Tool names did not change and no

@@ -1,7 +1,7 @@
 [
   {
     "name": "jira_add_attachment",
-    "description": "Attach a local file to a Jira issue.",
+    "description": "Attach a local file to a Jira issue. The file must be within cwd or a directory listed in JIRA_ATTACHMENT_DIRS.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -56,7 +56,7 @@
         },
         "comment": {
           "type": "string",
-          "description": "Comment text in Markdown."
+          "description": "Comment text in Markdown. Mention a person with @[Name](accountId); get the accountId from jira_search_users."
         },
         "visibility": {
           "type": "object",
@@ -249,7 +249,7 @@
   },
   {
     "name": "jira_add_worklog",
-    "description": "Add a worklog entry (time tracking). `timeSpent` uses Jira units: w (week), d (day, 8h by default), h (hour), m (minute). `started` must be ISO 8601 with millisecond and timezone offset, e.g. \"2024-01-15T09:00:00.000+0000\" (NOT a Z-terminated ISO). If omitted, server uses now.",
+    "description": "Add a worklog entry (time tracking). `timeSpent` uses Jira units: w (week), d (day, 8h by default), h (hour), m (minute). `started` must be ISO 8601 with millisecond and timezone offset, e.g. \"2024-01-15T09:00:00.000+0000\" (NOT a Z-terminated ISO). If omitted, server uses now. To log time that a transition validator requires, pass worklog to jira_update_issue or jira_bulk_transition_issues instead: a separate worklog does not satisfy it.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -268,6 +268,23 @@
         "started": {
           "type": "string",
           "description": "Start time as ISO 8601 with millis and offset, e.g. \"2024-01-15T09:00:00.000+0000\". Defaults to now."
+        },
+        "adjustEstimate": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "leave",
+            "new"
+          ],
+          "description": "How the remaining estimate changes. \"auto\" (Jira default) adjusts it by the logged time, \"leave\" keeps it, \"new\" sets it to newEstimate."
+        },
+        "newEstimate": {
+          "type": "string",
+          "description": "New remaining estimate, e.g. \"2d\", \"3h\". Required with adjustEstimate \"new\" and only allowed there."
+        },
+        "notifyUsers": {
+          "type": "boolean",
+          "description": "Whether watchers are notified by email. Jira default is true."
         }
       },
       "required": [
@@ -474,7 +491,7 @@
   },
   {
     "name": "jira_bulk_transition_issues",
-    "description": "Apply the same status transition to multiple issues. Iterates client-side; failures are collected per issue and returned. status is matched against each transition target status first, then transition names, case-insensitively — so \"In Progress\" works even where the transition is called \"Start work\". Use transitionFields when the transition screen requires input.",
+    "description": "Apply the same status transition to multiple issues. Iterates client-side; failures are collected per issue and returned. status is matched against each transition target status first, then transition names, case-insensitively — so \"In Progress\" works even where the transition is called \"Start work\". Use transitionFields when the transition screen requires input, and worklog when it requires logged time; the same worklog is added to every issue. Each failed entry carries the transition screen fields when Jira rejects the transition.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -500,11 +517,42 @@
         "transitionFields": {
           "type": "object",
           "additionalProperties": true,
-          "description": "Fields required by the transition screen, keyed by field ID. Call jira_list_transitions with includeFields to see what a transition requires."
+          "description": "Fields required by the transition screen, keyed by field ID (e.g. { \"customfield_10016\": 3, \"resolution\": { \"id\": \"10000\" } }). Call jira_list_transitions with includeFields to see what a transition requires."
+        },
+        "transitionUpdate": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "description": "Raw Jira \"update\" operations sent with the transition, keyed by field ID, e.g. { \"labels\": [ { \"add\": \"released\" } ] }. For fields Jira accepts only through update. Values are sent as is, so rich text must already be ADF."
+        },
+        "worklog": {
+          "type": "object",
+          "properties": {
+            "timeSpent": {
+              "type": "string",
+              "description": "Jira duration, e.g. \"30m\", \"2h 30m\"."
+            },
+            "started": {
+              "type": "string",
+              "description": "ISO 8601 with millis and offset, e.g. \"2024-01-15T09:00:00.000+0000\". Defaults to now."
+            },
+            "comment": {
+              "type": "string",
+              "description": "Worklog comment in Markdown."
+            }
+          },
+          "required": [
+            "timeSpent"
+          ],
+          "description": "Time logged as part of the transition itself. Needed when a workflow validator asks to log work: a separate jira_add_worklog call does not satisfy it."
         },
         "comment": {
           "type": "string",
-          "description": "Optional comment added during the transition (Markdown)"
+          "description": "Optional comment added during the transition (Markdown). Mention a person with @[Name](accountId); get the accountId from jira_search_users."
         }
       },
       "required": [
@@ -1109,7 +1157,7 @@
         },
         "description": {
           "type": "string",
-          "description": "Issue description in Markdown. Use [KEY](url) for clickable issue links."
+          "description": "Issue description in Markdown. Use [KEY](url) for clickable issue links. Mention a person with @[Name](accountId); get the accountId from jira_search_users."
         },
         "issueType": {
           "type": "string",
@@ -1889,6 +1937,23 @@
         "worklogId": {
           "type": "string",
           "description": "Worklog ID (use jira_get_worklogs to find it)"
+        },
+        "adjustEstimate": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "leave",
+            "new"
+          ],
+          "description": "How the remaining estimate changes. \"auto\" (Jira default) adjusts it by the logged time, \"leave\" keeps it, \"new\" sets it to newEstimate."
+        },
+        "newEstimate": {
+          "type": "string",
+          "description": "New remaining estimate, e.g. \"2d\", \"3h\". Required with adjustEstimate \"new\" and only allowed there."
+        },
+        "notifyUsers": {
+          "type": "boolean",
+          "description": "Whether watchers are notified by email. Jira default is true."
         }
       },
       "required": [
@@ -1923,7 +1988,7 @@
   },
   {
     "name": "jira_download_attachment",
-    "description": "Download an attachment from Jira to a local file. Destination path must be within cwd or user home.",
+    "description": "Download an attachment from Jira to a local file. Destination path must be within cwd or a directory listed in JIRA_ATTACHMENT_DIRS.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -3703,7 +3768,12 @@
         },
         "includeFields": {
           "type": "boolean",
-          "description": "When true, expand each transition with its screen fields (fieldId, name, required, type, allowedValues) and a requiredFields shortlist.",
+          "description": "When true, expand each transition with its screen fields (fieldId, name, required, type, allowedValues) and a requiredFields shortlist. A worklog field is reported as optional even when a workflow validator requires logged time.",
+          "default": false
+        },
+        "includeUnavailable": {
+          "type": "boolean",
+          "description": "When true, also return transitions blocked by a workflow condition or permission, with isAvailable on each entry. Use it to tell a blocked transition from one that does not exist from the current status.",
           "default": false
         }
       },
@@ -3761,6 +3831,9 @@
                 "items": {
                   "type": "string"
                 }
+              },
+              "isAvailable": {
+                "type": "boolean"
               }
             },
             "required": [
@@ -4393,7 +4466,7 @@
         },
         "comment": {
           "type": "string",
-          "description": "Updated comment text in Markdown."
+          "description": "Updated comment text in Markdown. Mention a person with @[Name](accountId); get the accountId from jira_search_users."
         },
         "visibility": {
           "type": "object",
@@ -4478,7 +4551,7 @@
   },
   {
     "name": "jira_update_issue",
-    "description": "Update fields and/or status of an issue. status is matched against the target status of each available transition first (so \"In Progress\" works even when the transition is named \"Start work\"), then against transition names, case-insensitively. Use transitionId for an exact transition and transitionFields when the transition screen requires input (e.g. an estimate) — jira_list_transitions with includeFields lists what each one needs. On a 400 the response carries missingRequired and allowedValues.",
+    "description": "Update fields and/or status of an issue. status is matched against the target status of each available transition first (so \"In Progress\" works even when the transition is named \"Start work\"), then against transition names, case-insensitively. Use transitionId for an exact transition and transitionFields when the transition screen requires input (e.g. an estimate) — jira_list_transitions with includeFields lists what each one needs. Pass worklog when the transition requires logged time. The transition is looked up before anything is saved: if it is not available, no field is changed. Every response says what was saved in fieldsUpdated and transitionApplied. On a 400 the response carries missingRequired and allowedValues.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -4492,7 +4565,7 @@
         },
         "description": {
           "type": "string",
-          "description": "New description in Markdown. Use [KEY](url) for clickable issue links."
+          "description": "New description in Markdown. Use [KEY](url) for clickable issue links. Mention a person with @[Name](accountId); get the accountId from jira_search_users."
         },
         "status": {
           "type": "string",
@@ -4506,6 +4579,41 @@
           "type": "object",
           "additionalProperties": true,
           "description": "Fields required by the transition screen, keyed by field ID (e.g. { \"customfield_10016\": 3, \"resolution\": { \"id\": \"10000\" } }). Call jira_list_transitions with includeFields to see what a transition requires."
+        },
+        "transitionUpdate": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "description": "Raw Jira \"update\" operations sent with the transition, keyed by field ID, e.g. { \"labels\": [ { \"add\": \"released\" } ] }. For fields Jira accepts only through update. Values are sent as is, so rich text must already be ADF."
+        },
+        "worklog": {
+          "type": "object",
+          "properties": {
+            "timeSpent": {
+              "type": "string",
+              "description": "Jira duration, e.g. \"30m\", \"2h 30m\"."
+            },
+            "started": {
+              "type": "string",
+              "description": "ISO 8601 with millis and offset, e.g. \"2024-01-15T09:00:00.000+0000\". Defaults to now."
+            },
+            "comment": {
+              "type": "string",
+              "description": "Worklog comment in Markdown."
+            }
+          },
+          "required": [
+            "timeSpent"
+          ],
+          "description": "Time logged as part of the transition itself. Needed when a workflow validator asks to log work: a separate jira_add_worklog call does not satisfy it."
+        },
+        "comment": {
+          "type": "string",
+          "description": "Comment added with the transition (Markdown). Only valid together with status or transitionId. Mention a person with @[Name](accountId); get the accountId from jira_search_users."
         },
         "priority": {
           "type": "string",
@@ -4735,6 +4843,23 @@
         "started": {
           "type": "string",
           "description": "New start time as ISO 8601 with millis and offset, e.g. \"2024-01-15T09:00:00.000+0000\". Optional."
+        },
+        "adjustEstimate": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "leave",
+            "new"
+          ],
+          "description": "How the remaining estimate changes. \"auto\" (Jira default) adjusts it by the logged time, \"leave\" keeps it, \"new\" sets it to newEstimate."
+        },
+        "newEstimate": {
+          "type": "string",
+          "description": "New remaining estimate, e.g. \"2d\", \"3h\". Required with adjustEstimate \"new\" and only allowed there."
+        },
+        "notifyUsers": {
+          "type": "boolean",
+          "description": "Whether watchers are notified by email. Jira default is true."
         }
       },
       "required": [

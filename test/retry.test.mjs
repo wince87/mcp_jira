@@ -85,3 +85,15 @@ test('bulk transition reports results in input order under concurrency', async (
   assert.deepStrictEqual(result.data.succeeded.map(r => r.issueKey), keys, 'order must follow the input, not completion');
   assert.equal(new Set(reported).size, 6, 'every issue must appear exactly once');
 });
+
+test('JIRA_MAX_RETRIES=0 disables retries', async () => {
+  const single = await startServer({ url: mock.url, env: { JIRA_RETRY_BASE_MS: '1', JIRA_MAX_RETRIES: '0' } });
+  try {
+    mock.respondOnce('GET', '/rest/api/3/myself', 503, { errorMessages: ['Unavailable'] });
+    const result = await single.call('jira_get_myself');
+    assert.equal(result.isError, true);
+    assert.equal(countOf('/rest/api/3/myself'), 1);
+  } finally {
+    single.stop();
+  }
+});

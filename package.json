@@ -1,6 +1,6 @@
 {
   "name": "@mcpio/jira",
-  "version": "3.0.2",
+  "version": "4.0.0",
   "description": "Model Context Protocol (MCP) server for Jira Cloud API v3 with automatic Markdown-to-ADF conversion",
   "author": {
     "name": "Volodymyr Press",
@@ -32,8 +32,8 @@
     "automation"
   ],
   "dependencies": {
-    "@modelcontextprotocol/sdk": "1.29.0",
-    "axios": "1.15.2"
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "axios": "1.22.0"
   },
   "engines": {
     "node": ">=20.0.0"

@@ -4,6 +4,8 @@
     "success": true,
     "message": "Issue TEST-1 updated successfully",
     "url": "https://jira.test/browse/TEST-1",
+    "fieldsUpdated": false,
+    "transitionApplied": true,
     "transition": {
       "id": "21",
       "name": "Back to backlog",

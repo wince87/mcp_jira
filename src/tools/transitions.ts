@@ -9,7 +9,10 @@ import { TRANSITIONS_OUTPUT } from '../outputs.js';
 export async function handleListTransitions(a: ToolArgs): Promise<ToolResponse> {
   const issueKey = validateIssueKey(a.issueKey);
   const includeFields = a.includeFields === true;
-  const params = includeFields ? { expand: 'transitions.fields' } : {};
+  const includeUnavailable = a.includeUnavailable === true;
+  const params: Record<string, unknown> = {};
+  if (includeFields) params.expand = 'transitions.fields';
+  if (includeUnavailable) params.includeUnavailableTransitions = true;
   const response = await jiraApi.get(`/issue/${issueKey}/transitions`, { params });
   const transitions: (JiraTransition & { fields?: Record<string, CreateMetaField> })[] = response.data.transitions ?? [];
 
@@ -21,6 +24,7 @@ export async function handleListTransitions(a: ToolArgs): Promise<ToolResponse> 
         name: t.name,
         to: { id: t.to?.id, name: t.to?.name, category: t.to?.statusCategory?.name },
       };
+      if (includeUnavailable) entry.isAvailable = t.isAvailable;
       if (includeFields) {
         const fields = Object.entries(t.fields ?? {}).map(([fieldId, field]) => describeMetaField({ ...field, fieldId }));
         entry.fields = fields;
@@ -40,7 +44,8 @@ export const ListTransitionsTool = defineTool({
     type: 'object' as const,
     properties: {
       issueKey: { type: 'string', description: 'Issue key (e.g., TTC-123)' },
-      includeFields: { type: 'boolean', description: 'When true, expand each transition with its screen fields (fieldId, name, required, type, allowedValues) and a requiredFields shortlist.', default: false },
+      includeFields: { type: 'boolean', description: 'When true, expand each transition with its screen fields (fieldId, name, required, type, allowedValues) and a requiredFields shortlist. A worklog field is reported as optional even when a workflow validator requires logged time.', default: false },
+      includeUnavailable: { type: 'boolean', description: 'When true, also return transitions blocked by a workflow condition or permission, with isAvailable on each entry. Use it to tell a blocked transition from one that does not exist from the current status.', default: false },
     },
     required: ['issueKey'],
   },

@@ -118,6 +118,7 @@ export const TRANSITIONS_OUTPUT = object({
     to: object({ id: STRING, name: STRING, category: STRING }),
     fields: arrayOf({ type: 'object' }),
     requiredFields: arrayOf(STRING),
+    isAvailable: BOOLEAN,
   }, ['id', 'name'])),
 }, ['transitions']);
 

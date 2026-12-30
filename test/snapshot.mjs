@@ -18,9 +18,6 @@ function save(file, value) {
 }
 
 function normalize(value) {
-  // The mock listens on an ephemeral port and the repo lives at a
-  // machine-specific path; both must not leak into committed snapshots
-  // or CI diverges from every dev machine.
   const rootPattern = new RegExp(REPO_ROOT.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g');
   return JSON.parse(
     JSON.stringify(value)

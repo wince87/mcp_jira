@@ -5,9 +5,10 @@ import { mapComment } from '../mappers.js';
 import { offsetPage, offsetParams } from '../args.js';
 import { createADFDocument } from '../adf.js';
 import { createSuccessResponse } from '../responses.js';
-import { sanitizeString, validateIssueKey, validateSafeParam } from '../validation.js';
+import { sanitizeString, validateIssueKey, validatePathId } from '../validation.js';
 import { defineTool } from '../registry.js';
 import { ACK_OUTPUT, COMMENT_LIST_OUTPUT } from '../outputs.js';
+import { MARKDOWN_MENTION_HINT } from '../schemas.js';
 
 function commentPayload(a: ToolArgs): Record<string, unknown> {
   const payload: Record<string, unknown> = { body: createADFDocument(a.comment) };
@@ -40,7 +41,7 @@ export async function handleAddComment(a: ToolArgs): Promise<ToolResponse> {
 
 export async function handleUpdateComment(a: ToolArgs): Promise<ToolResponse> {
   const issueKey = validateIssueKey(a.issueKey);
-  const commentId = validateSafeParam(a.commentId, 'commentId', 50);
+  const commentId = validatePathId(a.commentId, 'commentId', 50);
   const response = await jiraApi.put(`/issue/${issueKey}/comment/${commentId}`, commentPayload(a));
   return createSuccessResponse({
     success: true,
@@ -51,7 +52,7 @@ export async function handleUpdateComment(a: ToolArgs): Promise<ToolResponse> {
 
 export async function handleDeleteComment(a: ToolArgs): Promise<ToolResponse> {
   const issueKey = validateIssueKey(a.issueKey);
-  const commentId = validateSafeParam(a.commentId, 'commentId', 50);
+  const commentId = validatePathId(a.commentId, 'commentId', 50);
   await jiraApi.delete(`/issue/${issueKey}/comment/${commentId}`);
   return createSuccessResponse({ success: true, message: `Comment ${commentId} deleted from ${issueKey}` });
 }
@@ -79,7 +80,7 @@ export const AddCommentTool = defineTool({
     type: 'object' as const,
     properties: {
       issueKey: { type: 'string', description: 'Issue key' },
-      comment: { type: 'string', description: 'Comment text in Markdown.' },
+      comment: { type: 'string', description: `Comment text in Markdown. ${MARKDOWN_MENTION_HINT}` },
       visibility: { type: 'object', properties: { type: { type: 'string', enum: ['role', 'group'] }, value: { type: 'string' } }, description: 'Restrict who can read the comment, e.g. { "type": "role", "value": "Administrators" }. Omit to leave it visible to everyone who can see the issue.' },
       internal: { type: 'boolean', description: 'Jira Service Management only: post as an internal note that the customer cannot see.', default: false },
     },
@@ -97,7 +98,7 @@ export const UpdateCommentTool = defineTool({
     properties: {
       issueKey: { type: 'string', description: 'Issue key (e.g., PROJ-123)' },
       commentId: { type: 'string', description: 'Comment ID (use jira_get_comments to find it)' },
-      comment: { type: 'string', description: 'Updated comment text in Markdown.' },
+      comment: { type: 'string', description: `Updated comment text in Markdown. ${MARKDOWN_MENTION_HINT}` },
       visibility: { type: 'object', properties: { type: { type: 'string', enum: ['role', 'group'] }, value: { type: 'string' } }, description: 'Restrict who can read the comment, e.g. { "type": "role", "value": "Administrators" }. Omit to leave it visible to everyone who can see the issue.' },
       internal: { type: 'boolean', description: 'Jira Service Management only: post as an internal note that the customer cannot see.', default: false },
     },

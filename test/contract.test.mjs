@@ -52,6 +52,9 @@ const CASES = [
   ['jira_assign_issue__unassign', { issueKey: 'TEST-1', accountId: null }, 'jira_assign_issue'],
   ['jira_list_transitions', { issueKey: 'TEST-1' }],
   ['jira_list_transitions__fields', { issueKey: 'TEST-1', includeFields: true }, 'jira_list_transitions'],
+  ['jira_list_transitions__unavailable', { issueKey: 'TEST-1', includeUnavailable: true }, 'jira_list_transitions'],
+  ['jira_update_issue__transition_worklog', { issueKey: 'WORKLOG-1', status: 'Done', worklog: { timeSpent: '30m', started: '2026-12-30T11:50:00.000+0200', comment: 'Fixed' }, comment: 'Closing', transitionUpdate: { labels: [{ add: 'released' }] } }, 'jira_update_issue'],
+  ['jira_add_worklog__estimate', { issueKey: 'TEST-1', timeSpent: '1h', adjustEstimate: 'new', newEstimate: '2h', notifyUsers: false }, 'jira_add_worklog'],
   ['jira_add_worklog', { issueKey: 'TEST-1', timeSpent: '1h', comment: 'Worked' }],
   ['jira_get_comments', { issueKey: 'TEST-1' }],
   ['jira_get_worklogs', { issueKey: 'TEST-1' }],
@@ -174,10 +177,6 @@ test('every tool declaration carries a handler and a unique name', async () => {
 });
 
 test('inputSchema declarations contain no stray top-level keys', async () => {
-  // A property accidentally placed outside `properties` is silently
-  // ignored by JSON Schema, so the parameter becomes invisible to every
-  // client while the handler still supports it. This happened to
-  // jira_add_comment's visibility/internal once.
   const KNOWN_SCHEMA_KEYS = new Set([
     'type', 'properties', 'required', 'additionalProperties', 'description', '$schema',
   ]);

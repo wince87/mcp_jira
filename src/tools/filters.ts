@@ -3,7 +3,7 @@ import { jiraApi } from '../http.js';
 import { offsetPage, offsetParams, present } from '../args.js';
 import { mapFilter, runJqlSearch } from '../mappers.js';
 import { createSuccessResponse } from '../responses.js';
-import { sanitizeString, validateAccountId, validateSafeParam } from '../validation.js';
+import { sanitizeString, validateAccountId, validatePathId } from '../validation.js';
 import { defineTool } from '../registry.js';
 import { ISSUE_LIST_OUTPUT } from '../outputs.js';
 
@@ -28,13 +28,13 @@ export async function handleListFilters(a: ToolArgs): Promise<ToolResponse> {
 }
 
 export async function handleGetFilter(a: ToolArgs): Promise<ToolResponse> {
-  const filterId = validateSafeParam(a.filterId, 'filterId', 30);
+  const filterId = validatePathId(a.filterId, 'filterId', 30);
   const response = await jiraApi.get(`/filter/${filterId}`);
   return createSuccessResponse(mapFilter(response.data));
 }
 
 export async function handleSearchByFilter(a: ToolArgs): Promise<ToolResponse> {
-  const filterId = validateSafeParam(a.filterId, 'filterId', 30);
+  const filterId = validatePathId(a.filterId, 'filterId', 30);
 
   const filterResponse = await jiraApi.get(`/filter/${filterId}`);
   const jql: unknown = filterResponse.data.jql;

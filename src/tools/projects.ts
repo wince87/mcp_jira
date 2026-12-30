@@ -6,7 +6,7 @@ import { mapComponent, mapProject, mapVersion } from '../mappers.js';
 import { offsetPage, offsetParams } from '../args.js';
 import { createSuccessResponse, resolveProjectKey } from '../responses.js';
 import {
-  sanitizeString, validateAccountId, validateAssigneeType, validateDate, validateSafeParam,
+  sanitizeString, validateAccountId, validateAssigneeType, validateDate, validatePathId,
 } from '../validation.js';
 import { defineTool } from '../registry.js';
 import { ACK_OUTPUT, COMPONENT_LIST_OUTPUT, VERSION_LIST_OUTPUT } from '../outputs.js';
@@ -123,7 +123,7 @@ export async function handleCreateVersion(a: ToolArgs): Promise<ToolResponse> {
 }
 
 export async function handleUpdateVersion(a: ToolArgs): Promise<ToolResponse> {
-  const versionId = validateSafeParam(a.versionId, 'versionId', 30);
+  const versionId = validatePathId(a.versionId, 'versionId', 30);
   const payload: Record<string, unknown> = {};
   if (present(a.name)) payload.name = sanitizeString(a.name, 255, 'name');
   if (present(a.description)) payload.description = sanitizeString(a.description, 5000, 'description');
@@ -140,10 +140,10 @@ export async function handleUpdateVersion(a: ToolArgs): Promise<ToolResponse> {
 }
 
 export async function handleDeleteVersion(a: ToolArgs): Promise<ToolResponse> {
-  const versionId = validateSafeParam(a.versionId, 'versionId', 30);
+  const versionId = validatePathId(a.versionId, 'versionId', 30);
   const payload: Record<string, unknown> = {};
-  if (present(a.moveFixIssuesTo)) payload.moveFixIssuesTo = validateSafeParam(a.moveFixIssuesTo, 'moveFixIssuesTo', 30);
-  if (present(a.moveAffectedIssuesTo)) payload.moveAffectedIssuesTo = validateSafeParam(a.moveAffectedIssuesTo, 'moveAffectedIssuesTo', 30);
+  if (present(a.moveFixIssuesTo)) payload.moveFixIssuesTo = validatePathId(a.moveFixIssuesTo, 'moveFixIssuesTo', 30);
+  if (present(a.moveAffectedIssuesTo)) payload.moveAffectedIssuesTo = validatePathId(a.moveAffectedIssuesTo, 'moveAffectedIssuesTo', 30);
 
   await jiraApi.post(`/version/${versionId}/removeAndSwap`, payload);
   return createSuccessResponse({
@@ -168,7 +168,7 @@ export async function handleCreateComponent(a: ToolArgs): Promise<ToolResponse> 
 }
 
 export async function handleUpdateComponent(a: ToolArgs): Promise<ToolResponse> {
-  const componentId = validateSafeParam(a.componentId, 'componentId', 30);
+  const componentId = validatePathId(a.componentId, 'componentId', 30);
   const payload: Record<string, unknown> = {};
   if (present(a.name)) payload.name = sanitizeString(a.name, 255, 'name');
   if (present(a.description)) payload.description = sanitizeString(a.description, 5000, 'description');
@@ -183,9 +183,9 @@ export async function handleUpdateComponent(a: ToolArgs): Promise<ToolResponse> 
 }
 
 export async function handleDeleteComponent(a: ToolArgs): Promise<ToolResponse> {
-  const componentId = validateSafeParam(a.componentId, 'componentId', 30);
+  const componentId = validatePathId(a.componentId, 'componentId', 30);
   const params: Record<string, unknown> = {};
-  if (present(a.moveIssuesTo)) params.moveIssuesTo = validateSafeParam(a.moveIssuesTo, 'moveIssuesTo', 30);
+  if (present(a.moveIssuesTo)) params.moveIssuesTo = validatePathId(a.moveIssuesTo, 'moveIssuesTo', 30);
 
   await jiraApi.delete(`/component/${componentId}`, { params });
   return createSuccessResponse({

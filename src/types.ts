@@ -130,6 +130,7 @@ export interface JiraTransition {
   id: string;
   name: string;
   to: { id?: string; name?: string; statusCategory?: JiraStatusCategory };
+  isAvailable?: boolean;
 }
 
 export interface JiraChangelogItem {
